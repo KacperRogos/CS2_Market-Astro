@@ -233,10 +233,8 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
       </div>
       <div class="input-group" style="flex:0 0 160px">
         <select id="searchSort" style="width:100%;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:10px 12px;font-family:Rajdhani,sans-serif;font-size:14px;color:var(--text);outline:none;cursor:pointer">
-          <option value="price_asc">Cena: rosnąco</option>
-          <option value="price_desc">Cena: malejąco</option>
           <option value="name">Nazwa A-Z</option>
-          <option value="popular">Popularność</option>
+          <option value="name_desc">Nazwa Z-A</option>
         </select>
       </div>
       <button class="btn btn-primary" onclick="doSearch()">SZUKAJ</button>
@@ -812,13 +810,12 @@ async function onItemInput(input) {
   if (val.length < 3) { document.getElementById('suggestions').style.display = 'none'; return; }
   const myRequestId = ++suggestRequestId;
   suggestTimeout = setTimeout(async () => {
-    try {
-      const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(val)}&start=0&count=6&currency=6`;
-      const data = await steamFetch(url);
-      if (myRequestId !== suggestRequestId) return;
-      if (data.results && data.results.length > 0) showSuggestions(data.results);
-      else document.getElementById('suggestions').style.display = 'none';
-    } catch(e) { if (myRequestId !== suggestRequestId) return; document.getElementById('suggestions').style.display = 'none'; }
+    const orFilter = skinSearchFilter(val);
+    if (!orFilter) { document.getElementById('suggestions').style.display = 'none'; return; }
+    const { data, error } = await _sb.from('skins').select('*').or(orFilter).order('weapon', { ascending: true }).order('name', { ascending: true }).limit(6);
+    if (myRequestId !== suggestRequestId) return;
+    if (!error && data && data.length > 0) showSuggestions(data);
+    else document.getElementById('suggestions').style.display = 'none';
   }, 400);
 }
 
@@ -826,12 +823,13 @@ const suggestionIconCache = new Map();
 function showSuggestions(results) {
   const box = document.getElementById('suggestions');
   box.innerHTML = results.map(r => {
-    const iconUrl = r.asset_description?.icon_url || '';
-    const img = iconUrl ? `https://community.cloudflare.steamstatic.com/economy/image/${iconUrl}/62fx46f` : '';
-    if (iconUrl) suggestionIconCache.set(r.name, iconUrl);
-    return `<div class="suggestion-item" onclick="selectSuggestion('${escapeHtml(r.name)}')">
-      ${img ? `<img class="suggestion-img" src="${img}" onerror="this.style.display='none'">` : ''}
-      <div class="suggestion-info"><div class="suggestion-name">${escapeHtml(r.name)}</div><div class="suggestion-price">${r.sell_price_text || ''}</div></div>
+    const fullName = skinRowToFullName(r);
+    const wear = Array.isArray(r.wears) && r.wears.length ? r.wears[0] : null;
+    const img = r.image_url || '';
+    if (img) suggestionIconCache.set(fullName, img);
+    return `<div class="suggestion-item" onclick="selectSuggestion('${escapeHtml(fullName)}')">
+      ${img ? `<img class="suggestion-img" src="${escapeHtml(img)}" onerror="this.style.display='none'">` : ''}
+      <div class="suggestion-info"><div class="suggestion-name">${escapeHtml(fullName)}</div><div class="suggestion-price">${wear ? escapeHtml(wear) : ''}</div></div>
     </div>`;
   }).join('');
   box.style.display = 'block';
@@ -851,16 +849,21 @@ document.addEventListener('click', e => { if (!e.target.closest('.input-group'))
 const confirmedNames = new Set();
 
 async function resolveMarketName(name) {
+  const hasPipe = name.includes('|');
+  const weaponPart = hasPipe ? name.split('|')[0].trim() : '';
+  const rest = hasPipe ? name.split('|')[1].trim() : name.trim();
+  const wearMatch = rest.match(/\(([^)]+)\)\s*$/);
+  const typedWear = wearMatch ? wearMatch[1].trim() : null;
+  const skinNamePart = wearMatch ? rest.slice(0, wearMatch.index).trim() : rest;
+  if (!weaponPart || !skinNamePart) return { ok: false, reason: 'not_found' };
   try {
-    const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(name)}&start=0&count=10&currency=6`;
-    const data = await steamFetch(url);
-    const results = data?.results || [];
-    if (results.length === 0) return { ok: false, reason: 'not_found' };
-    const lower = name.toLowerCase();
-    const exact = results.find(r => (r.hash_name || r.name || '').toLowerCase() === lower);
-    if (exact) return { ok: true, name: exact.hash_name || exact.name, result: exact };
-    if (results.length === 1) return { ok: true, name: results[0].hash_name || results[0].name, result: results[0] };
-    return { ok: false, reason: 'ambiguous' };
+    const { data, error } = await _sb.from('skins').select('*').ilike('weapon', weaponPart).ilike('name', skinNamePart).limit(1);
+    if (error || !data || data.length === 0) return { ok: false, reason: 'not_found' };
+    const skin = data[0];
+    const wears = Array.isArray(skin.wears) ? skin.wears : [];
+    const finalWear = typedWear && wears.some(w => w.toLowerCase() === typedWear.toLowerCase()) ? typedWear : (wears[0] || null);
+    const finalName = finalWear ? `${skin.weapon} | ${skin.name} (${finalWear})` : `${skin.weapon} | ${skin.name}`;
+    return { ok: true, name: finalName, result: skin };
   } catch (e) { return { ok: false, reason: 'error' }; }
 }
 
@@ -880,13 +883,11 @@ async function addItem() {
   if (!confirmedNames.has(name)) {
     const resolved = await resolveMarketName(name);
     if (!resolved.ok) {
-      showError(resolved.reason === 'ambiguous'
-        ? `Kilka przedmiotów odpowiada nazwie "${name}" — wybierz konkretny z podpowiedzi pod polem.`
-        : `Nie znaleziono "${name}" na Steam Market. Działa tylko oficjalna angielska nazwa — wybierz ją z podpowiedzi pod polem.`);
+      showError(`Nie znaleziono "${name}" w bazie skinów. Wybierz nazwę z podpowiedzi pod polem.`);
       addItemInProgress = false; return;
     }
     name = resolved.name;
-    resolvedIcon = resolvedIcon || resolved.result?.asset_description?.icon_url || null;
+    resolvedIcon = resolvedIcon || resolved.result?.image_url || null;
     exists = items.find(i => i.name === name);
     if (exists) { exists.qty += qty; saveItems(); renderItems(); addItemInProgress = false; return; }
   }
@@ -1273,40 +1274,53 @@ async function autoSnapshot() {
 let searchPage = 0, searchQuery = '', searchTotal = 0, searchResultsCache = [], searchRequestId = 0;
 const PAGE_SIZE = 20;
 
+function sanitizeSkinSearch(value) {
+  return value.replace(/[,()*"\\%]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function skinSearchFilter(value) {
+  const clean = sanitizeSkinSearch(value);
+  if (!clean) return null;
+  return `weapon.ilike.*${clean}*,name.ilike.*${clean}*`;
+}
+
+function skinRowToFullName(r) {
+  const wear = Array.isArray(r.wears) && r.wears.length ? r.wears[0] : null;
+  return wear ? `${r.weapon} | ${r.name} (${wear})` : `${r.weapon} | ${r.name}`;
+}
+
 async function doSearch(page = 0) {
   const query = document.getElementById('searchInput').value.trim(); if (!query) return;
   searchQuery = query; searchPage = page;
   const sort = document.getElementById('searchSort').value;
   const start = page * PAGE_SIZE;
   const myRequestId = ++searchRequestId;
-  document.getElementById('searchResults').innerHTML = '<div class="search-loading">Szukam na Steam Market...</div>';
+  document.getElementById('searchResults').innerHTML = '<div class="search-loading">Szukam w bazie skinów...</div>';
   document.getElementById('searchPager').innerHTML = '';
   searchResultsCache = [];
-  const sortParam = sort==='price_asc'?'&sort_column=price&sort_dir=asc':sort==='price_desc'?'&sort_column=price&sort_dir=desc':sort==='name'?'&sort_column=name&sort_dir=asc':'&sort_column=popular&sort_dir=desc';
-  try {
-    const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(query)}&start=${start}&count=${PAGE_SIZE}&currency=6${sortParam}`;
-    const data = await steamFetch(url);
-    if (myRequestId !== searchRequestId) return;
-    if (!data.success || !data.results || data.results.length === 0) { document.getElementById('searchResults').innerHTML = '<div class="search-empty">Brak wyników dla: <strong>' + escapeHtml(query) + '</strong></div>'; return; }
-    searchTotal = data.total_count || data.results.length;
-    await renderSearchResults(data.results); renderPager();
-  } catch(e) { if (myRequestId !== searchRequestId) return; document.getElementById('searchResults').innerHTML = `<div class="search-empty">Błąd: ${escapeHtml(e.message)}</div>`; }
+  const orFilter = skinSearchFilter(query);
+  if (!orFilter) { document.getElementById('searchResults').innerHTML = '<div class="search-empty">Brak wyników dla: <strong>' + escapeHtml(query) + '</strong></div>'; return; }
+  const ascending = sort !== 'name_desc';
+  const { data, error, count } = await _sb.from('skins').select('*', { count: 'exact' }).or(orFilter).order('weapon', { ascending }).order('name', { ascending }).range(start, start + PAGE_SIZE - 1);
+  if (myRequestId !== searchRequestId) return;
+  if (error || !data || data.length === 0) { document.getElementById('searchResults').innerHTML = '<div class="search-empty">Brak wyników dla: <strong>' + escapeHtml(query) + '</strong></div>'; return; }
+  searchTotal = count || data.length;
+  renderSearchResults(data); renderPager();
 }
 
-async function renderSearchResults(results) {
+function renderSearchResults(results) {
   const grid = document.getElementById('searchResults'); searchResultsCache = [];
   grid.innerHTML = results.map(r => {
-    const iconUrl = r.asset_description?.icon_url || '';
-    const imgSrc = iconUrl ? `https://community.cloudflare.steamstatic.com/economy/image/${iconUrl}/200fx125f` : '';
-    const cents = r.sell_price || 0; const priceNum = parseFloat(((cents/100)*STEAM_USD_PLN).toFixed(2));
-    const priceDisplay = cents > 0 ? priceNum.toFixed(2).replace('.',',') + ' zł' : '—';
-    const name = r.name || ''; const inPortfolio = items.some(i => i.name === name);
+    const fullName = skinRowToFullName(r);
+    const wear = Array.isArray(r.wears) && r.wears.length ? r.wears[0] : null;
+    const imgSrc = r.image_url || '';
+    const inPortfolio = items.some(i => i.name === fullName);
     const dataIdx = searchResultsCache.length;
-    searchResultsCache.push({ name, priceRaw: priceDisplay, priceNum, iconUrl });
+    searchResultsCache.push({ name: fullName, iconUrl: imgSrc });
     return `<div class="search-card">
-      ${imgSrc ? `<img class="search-card-img" src="${imgSrc}" onerror="this.style.opacity=0.2" loading="lazy">` : '<div class="search-card-img" style="opacity:0.1"></div>'}
-      <div class="search-card-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
-      <div class="search-card-price">${escapeHtml(priceDisplay)}</div>
+      ${imgSrc ? `<img class="search-card-img" src="${escapeHtml(imgSrc)}" onerror="this.style.opacity=0.2" loading="lazy">` : '<div class="search-card-img" style="opacity:0.1"></div>'}
+      <div class="search-card-name" title="${escapeHtml(fullName)}">${escapeHtml(r.weapon)} | ${escapeHtml(r.name)}</div>
+      <div class="search-card-price">${wear ? escapeHtml(wear) : ''}</div>
       <div class="search-card-add ${inPortfolio ? 'added' : ''}" onclick="addFromSearch(${dataIdx},this)">${inPortfolio ? 'W portfelu' : '+ Dodaj do portfela'}</div>
     </div>`;
   }).join('');
@@ -1314,11 +1328,16 @@ async function renderSearchResults(results) {
 
 async function addFromSearch(idx, btn) {
   const r = searchResultsCache[idx]; if (!r) return;
-  const { name, priceRaw, priceNum, iconUrl } = r;
+  const { name, iconUrl } = r;
   const exists = items.find(i => i.name === name);
   if (exists) { exists.qty += 1; if (iconUrl && !exists.iconUrl) exists.iconUrl = iconUrl; saveItems(); renderItems(); btn.textContent = 'W portfelu'; btn.className = 'search-card-add added'; return; }
-  items.push({ id: Date.now(), name, qty: 1, price: priceNum > 0 ? priceNum : null, priceRaw: priceNum > 0 ? priceRaw : null, iconUrl, loading: false });
-  saveItems(); renderItems(); btn.textContent = 'W portfelu'; btn.className = 'search-card-add added';
+  btn.textContent = 'W portfelu'; btn.className = 'search-card-add added';
+  const item = { id: Date.now(), name, qty: 1, price: null, priceRaw: null, iconUrl: iconUrl || null, loading: true };
+  items.push(item); saveItems(); renderItems();
+  const result = await fetchPrice(name, item.iconUrl);
+  item.loading = false;
+  if (result) { if (result.price !== null) { item.price = result.price; item.priceRaw = result.raw; item.volume = result.volume; item.priceError = null; } else { item.priceError = result.errorCode || null; } if (result.iconUrl) item.iconUrl = result.iconUrl; }
+  saveItems(); renderItems(); scheduleTodaySnapshot();
 }
 
 function renderPager() {
