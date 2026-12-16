@@ -21,7 +21,7 @@ function mapRow(row: CaseRow): Case {
     keyPrice: row.key_price,
     casePrice: row.case_price,
     description: row.description,
-    skins: row.skins,
+    skins: Array.isArray(row.skins) ? row.skins : [],
   };
 }
 

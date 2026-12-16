@@ -31,7 +31,9 @@ export function initCaseCalculator() {
   const costPerOpen = keyPrice + casePrice;
 
   function calculate() {
-    const qty = parseInt(quantityInput.value) || 1;
+    let qty = parseInt(quantityInput.value, 10);
+    if (!Number.isFinite(qty) || qty < 1) qty = 1;
+    if (qty > 10000) qty = 10000;
     const rarity = raritySelect.value;
     const rate = DROP_RATES[rarity] || 0.0064;
 

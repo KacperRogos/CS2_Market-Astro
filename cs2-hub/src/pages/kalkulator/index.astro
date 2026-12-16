@@ -6,6 +6,13 @@ import { absoluteUrl } from '../../lib/site';
 
 const CASES = await getAllCases();
 
+const FAQ_CASE_PRICE = 0.09;
+const FAQ_KEY_PRICE = 9.50;
+const faqCostPerOpen = FAQ_CASE_PRICE + FAQ_KEY_PRICE;
+const faqRareSpecialCases = avgCasesNeeded('rare-special');
+const faqRareSpecialCost = avgCostNeeded('rare-special', FAQ_CASE_PRICE, FAQ_KEY_PRICE);
+const faqCovertCases = avgCasesNeeded('covert');
+
 const faqSchema = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -23,7 +30,7 @@ const faqSchema = {
       "name": "Ile kosztuje statystyczne zdobycie noża ze skrzynki?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Przy cenie klucza ok. 9,50 zł i cenie skrzynki ok. 0,10 zł, statystyczny koszt zdobycia noża wynosi ok. 4.000 zł (385 otwarć × ~10,59 zł)."
+        "text": `Przy cenie klucza ok. ${FAQ_KEY_PRICE.toFixed(2).replace('.', ',')} zł i cenie skrzynki ok. ${FAQ_CASE_PRICE.toFixed(2).replace('.', ',')} zł, statystyczny koszt zdobycia noża wynosi ok. ${Math.round(faqRareSpecialCost).toLocaleString('pl-PL')} zł (${faqRareSpecialCases} otwarć × ~${faqCostPerOpen.toFixed(2).replace('.', ',')} zł).`
       }
     },
     {
@@ -31,7 +38,7 @@ const faqSchema = {
       "name": "Jaka jest szansa na Covert (czerwony) skin ze skrzynki?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Szansa na skin Covert (czerwony) wynosi 0,64% — czyli statystycznie jeden na ~157 otwarć."
+        "text": `Szansa na skin Covert (czerwony) wynosi ${(DROP_RATES['covert'] * 100).toFixed(2).replace('.', ',')}% — czyli statystycznie jeden na ~${faqCovertCases} otwarć.`
       }
     }
   ]
@@ -209,7 +216,7 @@ const schema = [faqSchema, webAppSchema, breadcrumbSchema];
     </p>
     <p>
       <strong>Covert (czerwone)</strong> — 0,64% — najrzadsze "normalne" skiny w skrzynce.
-      Statystycznie jeden na ~157 otwarć. To tutaj znajdziesz ikoniczne skiny jak AK-47 Redline czy AWP Asiimov.
+      Statystycznie jeden na ~{faqCovertCases} otwarć. To tutaj znajdziesz ikoniczne skiny jak AK-47 Redline czy AWP Asiimov.
     </p>
     <p>
       <strong>Nóż / Rękawice (złote)</strong> — 0,26% — jeden na ~385 otwarć.

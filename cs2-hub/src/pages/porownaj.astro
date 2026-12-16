@@ -86,6 +86,7 @@ window.__WEAPON_CATEGORIES = WEAPON_CATEGORIES;
 
   let compareList = []; // pełne obiekty skinów z bazy
   let searchTimeout = null;
+  let searchRequestId = 0;
 
   const searchInput = document.getElementById('skinSearch');
   const searchResults = document.getElementById('searchResults');
@@ -107,10 +108,13 @@ window.__WEAPON_CATEGORIES = WEAPON_CATEGORIES;
   });
 
   async function runSearch(query) {
+    const myRequestId = ++searchRequestId;
     const orFilter = ilikeAny(['name', 'weapon'], query);
     const { data, error } = orFilter
       ? await selectRows('skins', { or: orFilter, limit: 8 })
       : { data: null, error: null };
+
+    if (myRequestId !== searchRequestId) return;
 
     if (error || !data || data.length === 0) {
       searchResults.innerHTML = '<div class="search-result-empty">Brak wyników.</div>';

@@ -73,6 +73,14 @@ import Icon from '../../components/Icon.astro';
   const iconList = document.getElementById('iconList');
   const iconCount = document.getElementById('iconCount');
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   async function loadIcons() {
     dashError.textContent = '';
     const { data, error } = await supabase.from('item_icons').select('*').order('market_hash_name');
@@ -82,10 +90,10 @@ import Icon from '../../components/Icon.astro';
     }
     iconCount.textContent = data.length;
     iconList.innerHTML = data.map(row => `
-      <div class="skin-row" data-name="${row.market_hash_name}">
-        <span class="skin-row-name">${row.market_hash_name}</span>
-        <span class="skin-row-meta">${row.icon_url.slice(0, 24)}...</span>
-        <button class="btn btn-ghost btn-small delete-btn" data-name="${row.market_hash_name}">Usuń</button>
+      <div class="skin-row" data-name="${escapeHtml(row.market_hash_name)}">
+        <span class="skin-row-name">${escapeHtml(row.market_hash_name)}</span>
+        <span class="skin-row-meta">${escapeHtml(row.icon_url.slice(0, 24))}...</span>
+        <button class="btn btn-ghost btn-small delete-btn" data-name="${escapeHtml(row.market_hash_name)}">Usuń</button>
       </div>
     `).join('') || '<p class="empty-text">Brak zapisanych ikon.</p>';
 

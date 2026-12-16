@@ -154,6 +154,14 @@ const categoryOptions = Object.entries(WEAPON_CATEGORIES);
 
   let existingSkins = []; // pełna lista skinów z bazy, pobrana raz po zalogowaniu
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function slugify(str) {
     return str
       .toLowerCase()
@@ -174,7 +182,7 @@ const categoryOptions = Object.entries(WEAPON_CATEGORIES);
 
   function populateExistingDropdown(select) {
     select.innerHTML = '<option value="">— nowy skin, wpisz ręcznie —</option>' +
-      existingSkins.map(s => `<option value="${s.slug}">${s.weapon} | ${s.name}</option>`).join('');
+      existingSkins.map(s => `<option value="${escapeHtml(s.slug)}">${escapeHtml(s.weapon)} | ${escapeHtml(s.name)}</option>`).join('');
   }
 
   function fillRowFromExistingSkin(row, skin) {
@@ -259,14 +267,14 @@ const categoryOptions = Object.entries(WEAPON_CATEGORIES);
 
     // 1) Zsynchronizuj oznaczone skiny z główną tabelą "skins"
     const toSync = rows.filter(r => r.sync);
-    let syncedCount = 0;
-    for (const r of toSync) {
-      if (!r.steamUrl) {
-        dashError.textContent = `Skin "${r.name}" ma zaznaczoną synchronizację z bazą skinów, ale brak Steam Market URL (jest wymagany w tabeli skins).`;
-        return;
-      }
+    const missingSteamUrl = toSync.find(r => !r.steamUrl);
+    if (missingSteamUrl) {
+      dashError.textContent = `Skin "${missingSteamUrl.name}" ma zaznaczoną synchronizację z bazą skinów, ale brak Steam Market URL (jest wymagany w tabeli skins).`;
+      return;
+    }
+    const skinRows = toSync.map(r => {
       const skinSlug = slugify(`${r.weapon} ${r.name}`);
-      const skinRow = {
+      return {
         id: skinSlug,
         slug: skinSlug,
         weapon: r.weapon,
@@ -283,13 +291,15 @@ const categoryOptions = Object.entries(WEAPON_CATEGORIES);
         steam_market_url: r.steamUrl,
         tags: [],
       };
-      const { error: skinError } = await supabase.from('skins').upsert(skinRow, { onConflict: 'id' });
+    });
+    if (skinRows.length > 0) {
+      const { error: skinError } = await supabase.from('skins').upsert(skinRows, { onConflict: 'id' });
       if (skinError) {
-        dashError.textContent = `Nie udało się zapisać skina "${r.name}" w bazie skinów: ${skinError.message}`;
+        dashError.textContent = `Nie udało się zapisać skinów w bazie skinów: ${skinError.message}`;
         return;
       }
-      syncedCount++;
     }
+    const syncedCount = skinRows.length;
 
     // 2) Zapisz samą skrzynkę (JSONB z pełną zawartością, tak jak dotychczas)
     const skinsForCase = rows.map(r => ({

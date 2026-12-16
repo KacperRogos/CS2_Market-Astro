@@ -522,9 +522,8 @@ async function onLoginSuccess(user) {
       if (profile.steam_id) { const si = document.getElementById('steamIdInput'); if (si) si.value = profile.steam_id; }
     } else { document.getElementById('headerUsername').textContent = user.email?.split('@')[0] || 'user'; }
     const { data: portfolio } = await _sb.from('portfolios').select('items').eq('user_id', user.id).single();
-    if (portfolio?.items && Array.isArray(portfolio.items) && portfolio.items.length > 0) {
-      items = portfolio.items; localStorage.setItem('cs2_items', JSON.stringify(items));
-    }
+    items = Array.isArray(portfolio?.items) ? portfolio.items : [];
+    localStorage.setItem('cs2_items', JSON.stringify(items));
     await loadYesterdayPrices();
   } catch(e) {}
   document.getElementById('authScreen').style.display = 'none';
@@ -651,9 +650,10 @@ let yesterdayPriceMap = new Map();
 async function loadYesterdayPrices() {
   if (!currentUser) return;
   try {
-    const { data } = await _sb.from('portfolio_item_snapshots').select('item_name,price').eq('user_id', currentUser.id).eq('snapshot_date', yesterdayStr());
+    const { data, error } = await _sb.from('portfolio_item_snapshots').select('item_name,price').eq('user_id', currentUser.id).eq('snapshot_date', yesterdayStr());
+    if (error) throw error;
     (data || []).forEach(r => yesterdayPriceMap.set(r.item_name, Number(r.price)));
-  } catch (e) { /* brak historii — po prostu nie pokażemy zmiany */ }
+  } catch (e) { console.error('loadYesterdayPrices failed, zmiana ceny nie pokaze sie dopoki to nie zadziala:', e); }
 }
 
 let snapshotSaveTimer = null;
@@ -666,7 +666,7 @@ async function recordTodaySnapshots() {
   if (!currentUser) return;
   const rows = items.filter(i => i.price !== null && i.price > 0).map(i => ({ user_id: currentUser.id, item_name: i.name, price: i.price, snapshot_date: todayStr() }));
   if (rows.length === 0) return;
-  try { await _sb.from('portfolio_item_snapshots').upsert(rows, { onConflict: 'user_id,item_name,snapshot_date' }); } catch (e) { /* nie krytyczne — spróbujemy znów przy kolejnym odświeżeniu */ }
+  try { const { error } = await _sb.from('portfolio_item_snapshots').upsert(rows, { onConflict: 'user_id,item_name,snapshot_date' }); if (error) throw error; } catch (e) { console.error('recordTodaySnapshots failed, bez tego "wczoraj" nigdy sie nie pojawi:', e); }
 }
 
 function showError(msg) {
@@ -679,20 +679,39 @@ function escapeHtml(str) {
   return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
-async function steamFetch(steamUrl, appendServerKey = false) {
+async function steamFetch(steamUrl, appendServerKey = false, attempt = 1) {
   await steamRateGate();
-  const resp = await fetch(`${SUPABASE_FUNCTIONS_URL}/steam-price`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
-    body: JSON.stringify(appendServerKey ? { steamUrl, appendServerKey: true } : { steamUrl })
-  });
-  if (!resp.ok) throw new Error(`Edge Function error: ${resp.status}`);
-  return resp.json();
+  let resp;
+  try {
+    resp = await fetch(`${SUPABASE_FUNCTIONS_URL}/steam-price`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
+      body: JSON.stringify(appendServerKey ? { steamUrl, appendServerKey: true } : { steamUrl })
+    });
+  } catch (e) {
+    if (attempt < 3) { await new Promise(r => setTimeout(r, 700 * attempt)); return steamFetch(steamUrl, appendServerKey, attempt + 1); }
+    throw e;
+  }
+  if (!resp.ok) {
+    if (attempt < 3) { await new Promise(r => setTimeout(r, 700 * attempt)); return steamFetch(steamUrl, appendServerKey, attempt + 1); }
+    throw new Error(`Edge Function error: ${resp.status}`);
+  }
+  let data;
+  try { data = await resp.json(); }
+  catch (e) {
+    if (attempt < 3) { await new Promise(r => setTimeout(r, 700 * attempt)); return steamFetch(steamUrl, appendServerKey, attempt + 1); }
+    throw e;
+  }
+  if (data && data.success === false && attempt < 3) {
+    await new Promise(r => setTimeout(r, 600 * attempt + Math.random() * 300));
+    return steamFetch(steamUrl, appendServerKey, attempt + 1);
+  }
+  return data;
 }
 
-async function fetchPrice(marketHashName, knownIconUrl) {
+async function fetchPrice(marketHashName, knownIconUrl, forceRefresh = false) {
   const cached = priceCache.get(marketHashName);
-  if (cached) {
+  if (cached && !forceRefresh) {
     const ttl = cached.result && cached.result.price !== null ? CACHE_TTL : FAILED_CACHE_TTL;
     if (Date.now() - cached.ts < ttl) return cached.result;
   }
@@ -916,7 +935,7 @@ async function refreshAllItems() {
     batch.forEach(item => { item.loading = true; }); renderItems();
     await Promise.all(batch.map(async (item) => {
       if (refreshStopped || myGen !== refreshGeneration) { item.loading = false; return; }
-      const result = await fetchPrice(item.name, item.iconUrl);
+      const result = await fetchPrice(item.name, item.iconUrl, true);
       if (refreshStopped || myGen !== refreshGeneration) { item.loading = false; return; }
       item.loading = false; updateItemPrice(item, result); if (result && result.iconUrl) item.iconUrl = result.iconUrl; done++; updateBtn();
     }));
@@ -933,7 +952,7 @@ async function refreshAllItems() {
 async function refreshItem(id) {
   const item = items.find(i => i.id === id); if (!item) return;
   item.loading = true; renderItems();
-  const result = await fetchPrice(item.name, item.iconUrl);
+  const result = await fetchPrice(item.name, item.iconUrl, true);
   item.loading = false; updateItemPrice(item, result);
   if (result) { if (result.volume) item.volume = result.volume; if (result.iconUrl) item.iconUrl = result.iconUrl; }
   saveItems(); renderItems(); scheduleTodaySnapshot();
@@ -945,20 +964,29 @@ function saveItems() { localStorage.setItem('cs2_items', JSON.stringify(items));
 
 function getWearTag(name) { for (const w of ['Factory New','Minimal Wear','Field-Tested','Well-Worn','Battle-Scarred']) { if (name.includes(w)) return w; } return null; }
 
+function buildChangeBadgeHtml(pct) {
+  if (pct === null) return '';
+  const absPct = Math.abs(pct).toFixed(1);
+  if (pct >= 15) return `<div class="price-change up"><span style="color:#39ff14">▲</span> +${absPct}%</div>`;
+  if (pct <= -10) return `<div class="price-change down"><span style="color:#ff4444">▼</span> −${absPct}%</div>`;
+  if (pct > 0) return `<div class="price-change neutral"><span style="color:#39ff14">▲</span> +${absPct}%</div>`;
+  return `<div class="price-change neutral"><span style="color:#ff4444">▼</span> −${absPct}%</div>`;
+}
+
+function buildPriceHistoryRowHtml(item, pct) {
+  if (pct === null) return '';
+  const prev = yesterdayPriceMap.get(item.name);
+  if (prev === undefined) return '';
+  return `<div class="price-history-row"><span class="price-history-label">Wczoraj:</span><span class="price-history-val">${prev.toFixed(2).replace('.', ',')} zł</span></div>`;
+}
+
 function buildCardHtml(item, idx) {
   const wear = getWearTag(item.name);
   const weaponName = item.name.includes('|') ? item.name.split('|')[0].trim() : item.name;
   const skinName = item.name.includes('|') ? item.name.split('|')[1].replace(/\(.*\)/, '').trim() : '';
   const imgSrc = item.iconUrl ? (item.iconUrl.startsWith('http') ? item.iconUrl : `https://community.cloudflare.steamstatic.com/economy/image/${item.iconUrl}/360fx230f`) : '';
-  let changeBadge = '';
   const pct = getPriceChange(item);
-  if (pct !== null) {
-    const absPct = Math.abs(pct).toFixed(1);
-    if (pct >= 15) changeBadge = `<div class="price-change up"><span style="color:#39ff14">▲</span> +${absPct}%</div>`;
-    else if (pct <= -10) changeBadge = `<div class="price-change down"><span style="color:#ff4444">▼</span> −${absPct}%</div>`;
-    else if (pct > 0) changeBadge = `<div class="price-change neutral"><span style="color:#39ff14">▲</span> +${absPct}%</div>`;
-    else changeBadge = `<div class="price-change neutral"><span style="color:#ff4444">▼</span> −${absPct}%</div>`;
-  }
+  const changeBadge = buildChangeBadgeHtml(pct);
   const delay = idx < 8 ? idx * 55 : 0;
   return `<div class="item-card" id="card-${item.id}" style="animation-delay:${delay}ms">
     <div class="item-refresh-overlay" style="display:none"><span class="item-refresh-spinner">⟳</span><span class="item-refresh-label">Odświeżanie</span></div>
@@ -982,7 +1010,7 @@ function buildCardHtml(item, idx) {
       <div class="item-price-single">${item.price !== null && item.price > 0 ? `${item.priceRaw || (item.price.toFixed(2).replace('.',',') + ' zł')} / szt.` : (item.priceError === 'rate_limited' ? '<span style="color:#ffb84d;font-size:12px">Steam ogranicza — spróbuj za chwilę</span>' : '<span style="color:#ff6b6b;font-size:12px">Nie znaleziono</span>')}</div>
       <div class="item-price-total">${item.price !== null && item.price > 0 ? (item.price * item.qty).toFixed(2).replace('.', ',') + ' zł' : ''}</div>
     </div>
-    ${pct !== null ? `<div class="price-history-row"><span class="price-history-label">Wczoraj:</span><span class="price-history-val">${yesterdayPriceMap.get(item.name).toFixed(2).replace('.', ',')} zł</span></div>` : ''}
+    ${buildPriceHistoryRowHtml(item, pct)}
     <div class="item-actions">
       <button class="refresh-btn" onclick="refreshItem(${item.id})">⟳ Odśwież</button>
       <button class="btn btn-danger" onclick="removeItem(${item.id})">X</button>
@@ -1013,6 +1041,24 @@ function renderItems() {
     if (singleEl) singleEl.innerHTML = item.loading ? '<span class="item-price-loading">ładowanie...</span>' : item.price !== null && item.price > 0 ? `${item.priceRaw || (item.price.toFixed(2).replace('.',',') + ' zł')} / szt.` : (item.priceError === 'rate_limited' ? '<span style="color:#ffb84d;font-size:12px">Steam ogranicza — spróbuj za chwilę</span>' : '<span style="color:#ff6b6b;font-size:12px">Nie znaleziono</span>');
     const totalEl = card.querySelector('.item-price-total');
     if (totalEl && !item.loading) totalEl.textContent = item.price !== null && item.price > 0 ? (item.price * item.qty).toFixed(2).replace('.', ',') + ' zł' : '';
+    if (!item.loading) {
+      const pct = getPriceChange(item);
+      const banner = card.querySelector('.item-img-banner');
+      if (banner) {
+        let badgeWrap = banner.querySelector('.change-badge-wrap');
+        const badgeHtml = buildChangeBadgeHtml(pct);
+        if (badgeHtml) {
+          if (!badgeWrap) { badgeWrap = document.createElement('div'); badgeWrap.className = 'change-badge-wrap'; banner.appendChild(badgeWrap); }
+          badgeWrap.innerHTML = badgeHtml;
+        } else if (badgeWrap) badgeWrap.remove();
+      }
+      let historyRow = card.querySelector('.price-history-row');
+      const historyHtml = buildPriceHistoryRowHtml(item, pct);
+      if (historyHtml) {
+        if (historyRow) historyRow.outerHTML = historyHtml;
+        else { const priceRow = card.querySelector('.item-price-row'); if (priceRow) priceRow.insertAdjacentHTML('afterend', historyHtml); }
+      } else if (historyRow) historyRow.remove();
+    }
   });
   updateStats();
 }
@@ -1459,7 +1505,7 @@ async function autoFetchAllPrices() {
     }));
     saveItems(); renderItems();
   }
-  if(btn){btn.disabled=false;btn.classList.remove('spinning');btn.innerHTML='<span>⟳</span> Gotowe!';}
+  if(btn){btn.disabled=false;btn.classList.remove('spinning');btn.innerHTML='<span>⟳</span> Gotowe!';setTimeout(()=>{btn.innerHTML='<span>⟳</span> Odśwież';},2000);}
   if(stopBtn)stopBtn.style.display='none';
   scheduleTodaySnapshot();
 }
@@ -1478,7 +1524,7 @@ async function openShareModal() {
   if (!currentUser) { showError('Musisz być zalogowany aby udostępnić portfel'); return; }
   document.getElementById('shareModal').style.display='block';
   document.getElementById('shareStatusMsg').style.display='none';
-  const {data,error} = await _sb.from('portfolios').select('is_public,public_id').eq('user_id',currentUser.id).single();
+  const {data,error} = await _sb.from('portfolios').select('is_public,public_id').eq('user_id',currentUser.id).maybeSingle();
   if (error) { showError('Błąd pobierania danych'); return; }
   const toggle=document.getElementById('shareToggle'); toggle.checked=data?.is_public||false;
   if (data?.is_public&&data?.public_id) showShareLink(data.public_id);
@@ -1488,14 +1534,20 @@ async function openShareModal() {
 function closeShareModal() { document.getElementById('shareModal').style.display='none'; }
 function showShareLink(publicId) { const link=`${location.origin}${location.pathname}?p=${publicId}`; document.getElementById('shareLinkInput').value=link; document.getElementById('shareLinkSection').style.display='block'; }
 
+function generateSecurePublicId() {
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function togglePublicPortfolio(enabled) {
   if (!currentUser) return;
   const statusEl=document.getElementById('shareStatusMsg'); statusEl.style.display='none';
   try {
     if (enabled) {
-      const {data}=await _sb.from('portfolios').select('public_id').eq('user_id',currentUser.id).single();
-      const publicId=data?.public_id||(Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,10));
-      const {error}=await _sb.from('portfolios').update({is_public:true,public_id:publicId}).eq('user_id',currentUser.id);
+      const {data}=await _sb.from('portfolios').select('public_id').eq('user_id',currentUser.id).maybeSingle();
+      const publicId=data?.public_id||generateSecurePublicId();
+      const {error}=await _sb.from('portfolios').upsert({user_id:currentUser.id,items,is_public:true,public_id:publicId,updated_at:new Date().toISOString()},{onConflict:'user_id'});
       if(error)throw error; showShareLink(publicId);
       statusEl.style.cssText='display:block;background:rgba(57,255,20,0.1);border:1px solid rgba(57,255,20,0.3);color:#39ff14;margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;text-align:center';
       statusEl.textContent='Portfel jest teraz publiczny';
@@ -1633,9 +1685,12 @@ async function handleContact(e) {
   status.textContent = 'Wysyłanie...';
   status.style.color = 'var(--accent)';
   try {
+    const formData = new FormData(form);
+    const anonCb = document.getElementById('contactAnon');
+    if (anonCb && anonCb.checked) formData.delete('name');
     const res = await fetch(form.action, {
       method: 'POST',
-      body: new FormData(form),
+      body: formData,
       headers: { 'Accept': 'application/json' }
     });
     if (res.ok) {

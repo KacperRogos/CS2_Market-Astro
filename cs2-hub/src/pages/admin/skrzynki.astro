@@ -54,6 +54,14 @@ import Icon from '../../components/Icon.astro';
 
   let loadedCases = [];
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   async function loadCases() {
     dashError.textContent = '';
     const { data, error } = await supabase.from('cases').select('*').order('release_year', { ascending: false });
@@ -64,10 +72,10 @@ import Icon from '../../components/Icon.astro';
     loadedCases = data;
     caseCount.textContent = data.length;
     caseList.innerHTML = data.map(c => `
-      <div class="skin-row" data-id="${c.id}">
-        <span class="skin-row-name">${c.name}</span>
-        <span class="skin-row-meta">${c.release_year} · ${Array.isArray(c.skins) ? c.skins.length : 0} skinów · ${(c.case_price ?? 0).toFixed(2)} zł</span>
-        <button class="btn btn-ghost btn-small delete-btn" data-id="${c.id}">Usuń</button>
+      <div class="skin-row" data-id="${escapeHtml(c.id)}">
+        <span class="skin-row-name">${escapeHtml(c.name)}</span>
+        <span class="skin-row-meta">${escapeHtml(c.release_year)} · ${Array.isArray(c.skins) ? c.skins.length : 0} skinów · ${(c.case_price ?? 0).toFixed(2)} zł</span>
+        <button class="btn btn-ghost btn-small delete-btn" data-id="${escapeHtml(c.id)}">Usuń</button>
       </div>
     `).join('') || '<p class="empty-text">Brak skrzynek w bazie.</p>';
 

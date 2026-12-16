@@ -47,6 +47,14 @@ import Icon from '../../components/Icon.astro';
   const skinList = document.getElementById('skinList');
   const skinCount = document.getElementById('skinCount');
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   async function loadSkins() {
     dashError.textContent = '';
     const PAGE_SIZE = 1000;
@@ -67,10 +75,10 @@ import Icon from '../../components/Icon.astro';
     const data = all;
     skinCount.textContent = data.length;
     skinList.innerHTML = data.map(s => `
-      <div class="skin-row" data-id="${s.id}">
-        <span class="skin-row-name">${s.weapon} | ${s.name}</span>
-        <span class="skin-row-meta">${s.category} · ${s.rarity}</span>
-        <button class="btn btn-ghost btn-small delete-btn" data-id="${s.id}">Usuń</button>
+      <div class="skin-row" data-id="${escapeHtml(s.id)}">
+        <span class="skin-row-name">${escapeHtml(s.weapon)} | ${escapeHtml(s.name)}</span>
+        <span class="skin-row-meta">${escapeHtml(s.category)} · ${escapeHtml(s.rarity)}</span>
+        <button class="btn btn-ghost btn-small delete-btn" data-id="${escapeHtml(s.id)}">Usuń</button>
       </div>
     `).join('') || '<p class="empty-text">Brak skinów w bazie.</p>';
 
