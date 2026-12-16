@@ -532,7 +532,7 @@ async function onLoginSuccess(user) {
 
 async function doLogout() {
   await _sb.auth.signOut();
-  currentUser = null; items = []; priceCache.clear(); aiHistory = [];
+  currentUser = null; items = []; priceCache.clear(); aiHistory = []; yesterdayPriceMap.clear();
   localStorage.removeItem('cs2_items');
   renderItems();
   document.getElementById('authScreen').style.display = 'flex';
@@ -634,10 +634,15 @@ const STEAM_USD_PLN = 3.6979;
 // między wszystkich userów — burst requestów odpala kaskadę retry'ów i to właśnie zabiera czas.
 const STEAM_MIN_GAP_MS = 1500;
 let steamLastDispatch = 0;
-async function steamRateGate() {
-  const wait = steamLastDispatch + STEAM_MIN_GAP_MS - Date.now();
-  if (wait > 0) await new Promise(r => setTimeout(r, wait));
-  steamLastDispatch = Date.now();
+let steamGateQueue = Promise.resolve();
+function steamRateGate() {
+  const myTurn = steamGateQueue.then(async () => {
+    const wait = steamLastDispatch + STEAM_MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    steamLastDispatch = Date.now();
+  });
+  steamGateQueue = myTurn.catch(() => {});
+  return myTurn;
 }
 
 // Historia ceny per przedmiot — jeden wiersz w portfolio_item_snapshots na (user, przedmiot, dzień),
@@ -800,17 +805,20 @@ function translateWearInInput(val) {
   });
 }
 
+let suggestRequestId = 0;
 async function onItemInput(input) {
   clearTimeout(suggestTimeout);
   const val = input.value.trim();
   if (val.length < 3) { document.getElementById('suggestions').style.display = 'none'; return; }
+  const myRequestId = ++suggestRequestId;
   suggestTimeout = setTimeout(async () => {
     try {
       const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(val)}&start=0&count=6&currency=6`;
       const data = await steamFetch(url);
+      if (myRequestId !== suggestRequestId) return;
       if (data.results && data.results.length > 0) showSuggestions(data.results);
       else document.getElementById('suggestions').style.display = 'none';
-    } catch(e) { document.getElementById('suggestions').style.display = 'none'; }
+    } catch(e) { if (myRequestId !== suggestRequestId) return; document.getElementById('suggestions').style.display = 'none'; }
   }, 400);
 }
 
@@ -861,7 +869,9 @@ async function addItem() {
   if (addItemInProgress) return; addItemInProgress = true;
   let name = document.getElementById('itemNameInput').value.trim();
   name = translateWearInInput(name);
-  const qty = parseInt(document.getElementById('itemQtyInput').value) || 1;
+  let qty = parseInt(document.getElementById('itemQtyInput').value, 10);
+  if (!Number.isFinite(qty) || qty < 1) qty = 1;
+  if (qty > 10000) qty = 10000;
   if (!name) { showError('Wpisz nazwę przedmiotu!'); addItemInProgress = false; return; }
   let exists = items.find(i => i.name === name);
   if (exists) { exists.qty += qty; saveItems(); renderItems(); addItemInProgress = false; return; }
@@ -1069,7 +1079,13 @@ function updateStats() {
   document.getElementById('statItems').textContent = items.length;
   document.getElementById('statQty').textContent = items.reduce((s, i) => s + i.qty, 0);
   const top = items.filter(i => i.price !== null && i.price > 0).sort((a, b) => b.price - a.price)[0];
-  document.getElementById('statTop').textContent = top ? (top.name.split('|')[1]?.trim() || top.name.split(' ')[0]) : '—';
+  if (top) {
+    const topWeaponName = top.name.includes('|') ? top.name.split('|')[0].trim() : top.name;
+    const topSkinName = top.name.includes('|') ? top.name.split('|')[1].replace(/\(.*\)/, '').trim() : '';
+    document.getElementById('statTop').textContent = topSkinName || topWeaponName;
+  } else {
+    document.getElementById('statTop').textContent = '—';
+  }
   const changeEl = document.getElementById('totalChangeDisplay');
   const itemsWithSnapshot = items.filter(i => yesterdayPriceMap.has(i.name) && i.price && i.qty);
   if (itemsWithSnapshot.length > 0) {
@@ -1254,7 +1270,7 @@ async function autoSnapshot() {
 }
 
 // ── SEARCH ────────────────────────────────────────────────────
-let searchPage = 0, searchQuery = '', searchTotal = 0, searchResultsCache = [];
+let searchPage = 0, searchQuery = '', searchTotal = 0, searchResultsCache = [], searchRequestId = 0;
 const PAGE_SIZE = 20;
 
 async function doSearch(page = 0) {
@@ -1262,6 +1278,7 @@ async function doSearch(page = 0) {
   searchQuery = query; searchPage = page;
   const sort = document.getElementById('searchSort').value;
   const start = page * PAGE_SIZE;
+  const myRequestId = ++searchRequestId;
   document.getElementById('searchResults').innerHTML = '<div class="search-loading">Szukam na Steam Market...</div>';
   document.getElementById('searchPager').innerHTML = '';
   searchResultsCache = [];
@@ -1269,10 +1286,11 @@ async function doSearch(page = 0) {
   try {
     const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(query)}&start=${start}&count=${PAGE_SIZE}&currency=6${sortParam}`;
     const data = await steamFetch(url);
+    if (myRequestId !== searchRequestId) return;
     if (!data.success || !data.results || data.results.length === 0) { document.getElementById('searchResults').innerHTML = '<div class="search-empty">Brak wyników dla: <strong>' + escapeHtml(query) + '</strong></div>'; return; }
     searchTotal = data.total_count || data.results.length;
     await renderSearchResults(data.results); renderPager();
-  } catch(e) { document.getElementById('searchResults').innerHTML = `<div class="search-empty">Błąd: ${escapeHtml(e.message)}</div>`; }
+  } catch(e) { if (myRequestId !== searchRequestId) return; document.getElementById('searchResults').innerHTML = `<div class="search-empty">Błąd: ${escapeHtml(e.message)}</div>`; }
 }
 
 async function renderSearchResults(results) {
@@ -1310,12 +1328,13 @@ function renderPager() {
 }
 
 // ── TRENDING ─────────────────────────────────────────────────
-let trendingLoaded=false, trendingPage=0, trendingCategory='all', trendingTotal=0, trendingCache=[];
+let trendingLoaded=false, trendingPage=0, trendingCategory='all', trendingTotal=0, trendingCache=[], trendingRequestId=0;
 const TREND_PAGE_SIZE = 20;
 const TREND_QUERIES = { all:'', rifle:'AK-47 M4A4 M4A1-S AWP', knife:'Knife', case:'Case', gloves:'Gloves Wraps', pistol:'Glock USP Desert Eagle' };
 
 async function loadTrending(category='all', page=0) {
   trendingCategory=category; trendingPage=page; trendingLoaded=true;
+  const myRequestId = ++trendingRequestId;
   document.querySelectorAll('[id^="tcat-"]').forEach(b => b.classList.remove('active'));
   const catBtn = document.getElementById('tcat-'+category); if (catBtn) catBtn.classList.add('active');
   const box = document.getElementById('trendingResults');
@@ -1326,10 +1345,11 @@ async function loadTrending(category='all', page=0) {
   const url = `https://steamcommunity.com/market/search/render/?appid=730&norender=1&search_descriptions=0&query=${encodeURIComponent(query)}&start=${start}&count=${TREND_PAGE_SIZE}&sort_column=popular&sort_dir=desc`;
   try {
     const data = await steamFetch(url);
+    if (myRequestId !== trendingRequestId) return;
     if (!data.success || !data.results?.length) { box.innerHTML = '<div class="search-empty">Brak wyników.</div>'; return; }
     trendingTotal = data.total_count || data.results.length;
     renderTrending(data.results); renderTrendingPager();
-  } catch(e) { box.innerHTML = `<div class="search-empty">Błąd: ${escapeHtml(e.message)}</div>`; }
+  } catch(e) { if (myRequestId !== trendingRequestId) return; box.innerHTML = `<div class="search-empty">Błąd: ${escapeHtml(e.message)}</div>`; }
 }
 
 function renderTrending(results) {
@@ -1399,7 +1419,7 @@ function addAiMessage(role, text, isTyping=false) {
   const div = document.createElement('div');
   div.className = `ai-msg ai-msg-${role==='user'?'user':'bot'}`;
   div.id = isTyping ? 'ai-typing' : '';
-  div.innerHTML = `<div class="ai-msg-content">${text.replace(/\n/g,'<br>').replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>')}</div>`;
+  div.innerHTML = `<div class="ai-msg-content">${escapeHtml(text).replace(/\n/g,'<br>').replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>')}</div>`;
   box.appendChild(div); box.scrollTop = box.scrollHeight; return div;
 }
 
@@ -1490,24 +1510,31 @@ async function importInventory(mode='replace') {
 
 async function autoFetchAllPrices() {
   refreshStopped=false;
+  const myGen=++refreshGeneration;
   const btn=document.getElementById('refreshAllBtn'), stopBtn=document.getElementById('stopRefreshBtn');
   const unpricedItems = items.filter(i=>i.price===null);
   if (btn) { btn.disabled=true; btn.classList.add('spinning'); btn.innerHTML=`<span style="display:inline-block;animation:spin 0.8s linear infinite">⟳</span> 0/${unpricedItems.length}`; }
   if (stopBtn) stopBtn.style.display='block';
   const BATCH=3; let done=0;
   for (let i=0;i<unpricedItems.length;i+=BATCH) {
-    if (refreshStopped) break;
+    if (refreshStopped||myGen!==refreshGeneration) break;
     const batch=unpricedItems.slice(i,i+BATCH); batch.forEach(item=>{item.loading=true;}); renderItems();
     await Promise.all(batch.map(async item=>{
-      const result=await fetchPrice(item.name, item.iconUrl); item.loading=false; updateItemPrice(item,result);
+      if (refreshStopped||myGen!==refreshGeneration) { item.loading=false; return; }
+      const result=await fetchPrice(item.name, item.iconUrl);
+      if (refreshStopped||myGen!==refreshGeneration) { item.loading=false; return; }
+      item.loading=false; updateItemPrice(item,result);
       if(result&&result.iconUrl)item.iconUrl=result.iconUrl; done++;
       if(btn)btn.innerHTML=`<span style="display:inline-block;animation:spin 0.8s linear infinite">⟳</span> ${done}/${unpricedItems.length}`;
     }));
+    if (refreshStopped||myGen!==refreshGeneration) break;
     saveItems(); renderItems();
   }
-  if(btn){btn.disabled=false;btn.classList.remove('spinning');btn.innerHTML='<span>⟳</span> Gotowe!';setTimeout(()=>{btn.innerHTML='<span>⟳</span> Odśwież';},2000);}
+  if (myGen!==refreshGeneration) return;
+  if(btn){btn.disabled=false;btn.classList.remove('spinning');btn.innerHTML=refreshStopped?'<span>⟳</span> Odśwież':'<span>⟳</span> Gotowe!';if(!refreshStopped)setTimeout(()=>{btn.innerHTML='<span>⟳</span> Odśwież';},2000);}
   if(stopBtn)stopBtn.style.display='none';
-  scheduleTodaySnapshot();
+  saveItems(); renderItems();
+  if (!refreshStopped) scheduleTodaySnapshot();
 }
 
 function setImportStatus(type, msg) {
