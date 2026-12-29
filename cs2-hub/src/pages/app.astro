@@ -526,6 +526,7 @@ async function onLoginSuccess(user) {
   } catch(e) {}
   document.getElementById('authScreen').style.display = 'none';
   renderItems();
+  refreshAllFromSteam();
 }
 
 async function doLogout() {
@@ -756,6 +757,23 @@ async function fetchPrice(marketHashName, knownIconUrl, forceRefresh = false) {
   } catch(e) { return { price: null, raw: null, volume: 0, iconUrl: knownIconUrl || '', errorCode: 'client_error' }; }
 }
 
+async function fetchPriceCacheOnly(marketHashName) {
+  try {
+    const resp = await fetch(`${SUPABASE_FUNCTIONS_URL}/steam-price`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
+      body: JSON.stringify({ itemName: marketHashName, cacheOnly: true })
+    });
+    const data = await resp.json();
+    if (data && data.success && data.lowest_price) {
+      const raw = data.lowest_price;
+      const num = parseFloat(raw.replace(/[^\d,]/g, '').replace(',', '.'));
+      if (!isNaN(num) && num > 0) return { price: num, raw: raw.includes('zł') ? raw : raw + ' zł', volume: data.volume || 0, iconUrl: null, errorCode: null };
+    }
+    return { price: null, raw: null, volume: 0, iconUrl: null, errorCode: (data && data.error) || 'no_cache' };
+  } catch (e) { return { price: null, raw: null, volume: 0, iconUrl: null, errorCode: 'client_error' }; }
+}
+
 async function fetchPriceWithRetry(marketHashName, attempt = 1) {
   await steamRateGate();
   const controller = new AbortController();
@@ -946,7 +964,7 @@ async function refreshAllItems() {
     batch.forEach(item => { item.loading = true; }); renderItems();
     await Promise.all(batch.map(async (item) => {
       if (refreshStopped || myGen !== refreshGeneration) { item.loading = false; return; }
-      const result = await fetchPrice(item.name, item.iconUrl, true);
+      const result = await fetchPriceCacheOnly(item.name);
       if (refreshStopped || myGen !== refreshGeneration) { item.loading = false; return; }
       item.loading = false; updateItemPrice(item, result); if (result && result.iconUrl) item.iconUrl = result.iconUrl; done++; updateBtn();
     }));
@@ -963,7 +981,7 @@ async function refreshAllItems() {
 async function refreshItem(id) {
   const item = items.find(i => i.id === id); if (!item) return;
   item.loading = true; renderItems();
-  const result = await fetchPrice(item.name, item.iconUrl, true);
+  const result = await fetchPriceCacheOnly(item.name);
   item.loading = false; updateItemPrice(item, result);
   if (result) { if (result.volume) item.volume = result.volume; if (result.iconUrl) item.iconUrl = result.iconUrl; }
   saveItems(); renderItems(); scheduleTodaySnapshot();
@@ -1661,11 +1679,12 @@ async function checkPublicPortfolio() {
   renderPubGrid(); return true;
 }
 
-setInterval(async()=>{
-  if(document.getElementById('stopRefreshBtn')?.style.display!=='none')return;
-  for(const item of items){if(!item.loading){const result=await fetchPrice(item.name, item.iconUrl);if(result){updateItemPrice(item,result);if(result.iconUrl)item.iconUrl=result.iconUrl;}}}
-  saveItems();renderItems();scheduleTodaySnapshot();
-},5*60*1000);
+async function refreshAllFromSteam() {
+  if (document.getElementById('stopRefreshBtn')?.style.display !== 'none') return;
+  for (const item of items) { if (!item.loading) { const result = await fetchPrice(item.name, item.iconUrl); if (result) { updateItemPrice(item, result); if (result.iconUrl) item.iconUrl = result.iconUrl; } } }
+  saveItems(); renderItems(); scheduleTodaySnapshot();
+}
+setInterval(refreshAllFromSteam, 5*60*1000);
 </script>
 
 
