@@ -774,6 +774,49 @@ async function fetchPriceCacheOnly(marketHashName) {
   } catch (e) { return { price: null, raw: null, volume: 0, iconUrl: null, errorCode: 'client_error' }; }
 }
 
+const orderBookCache = new Map();
+const ORDER_BOOK_CACHE_TTL = 2 * 60 * 1000;
+
+async function fetchOrderBook(marketHashName) {
+  const cached = orderBookCache.get(marketHashName);
+  if (cached && Date.now() - cached.ts < ORDER_BOOK_CACHE_TTL) return cached.result;
+  let result = null;
+  try {
+    const listingResp = await fetch(`https://steamcommunity.com/market/listings/730/${encodeURIComponent(marketHashName)}`);
+    const html = await listingResp.text();
+    const match = html.match(/Market_LoadOrderSpread\(\s*(\d+)\s*\)/);
+    if (match) {
+      const itemNameId = match[1];
+      const histResp = await fetch(`https://steamcommunity.com/market/itemordershistogram?country=PL&language=polish&currency=6&item_nameid=${itemNameId}&two_factor=0`);
+      const hist = await histResp.json();
+      if (hist && hist.success && hist.highest_buy_order && hist.lowest_sell_order) {
+        result = { buyPrice: parseInt(hist.lowest_sell_order, 10) / 100, sellPrice: parseInt(hist.highest_buy_order, 10) / 100 };
+      }
+    }
+  } catch (e) { result = null; }
+  orderBookCache.set(marketHashName, { result, ts: Date.now() });
+  return result;
+}
+
+async function toggleOrderBook(id) {
+  const card = document.getElementById('card-' + id);
+  if (!card) return;
+  let panel = card.querySelector('.order-book-panel');
+  if (panel && panel.classList.contains('open')) { panel.classList.remove('open'); return; }
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+  if (!panel) { panel = document.createElement('div'); panel.className = 'order-book-panel'; card.appendChild(panel); }
+  panel.classList.add('open');
+  panel.innerHTML = '<div class="order-book-loading">Sprawdzanie oferty na Steam...</div>';
+  const result = await fetchOrderBook(item.name);
+  if (!panel.isConnected || !panel.classList.contains('open')) return;
+  if (result) {
+    panel.innerHTML = `<div class="order-book-row"><span>Najniższa cena kupna</span><strong>${result.buyPrice.toFixed(2).replace('.', ',')} zł</strong></div><div class="order-book-row"><span>Najwyższa cena sprzedaży</span><strong>${result.sellPrice.toFixed(2).replace('.', ',')} zł</strong></div>`;
+  } else {
+    panel.classList.remove('open');
+  }
+}
+
 async function fetchPriceWithRetry(marketHashName, attempt = 1) {
   await steamRateGate();
   const controller = new AbortController();
@@ -1020,7 +1063,7 @@ function buildCardHtml(item, idx) {
   return `<div class="item-card" id="card-${item.id}" style="animation-delay:${delay}ms">
     <div class="item-refresh-overlay" style="display:none"><span class="item-refresh-spinner">⟳</span><span class="item-refresh-label">Odświeżanie</span></div>
     <div class="item-img-banner">
-      ${imgSrc ? `<img src="${imgSrc}" onerror="this.style.display='none'" alt="${escapeHtml(item.name)}">` : '<div class="img-placeholder-big"></div>'}
+      ${imgSrc ? `<img src="${imgSrc}" onerror="this.style.display='none'" alt="${escapeHtml(item.name)}" onclick="toggleOrderBook(${item.id})">` : '<div class="img-placeholder-big"></div>'}
       ${changeBadge ? `<div class="change-badge-wrap">${changeBadge}</div>` : ''}
     </div>
     <div class="item-body">
@@ -1680,6 +1723,7 @@ async function checkPublicPortfolio() {
 }
 
 async function refreshAllFromSteam() {
+  if (items.length === 0) return;
   if (document.getElementById('stopRefreshBtn')?.style.display !== 'none') return;
   for (const item of items) { if (!item.loading) { const result = await fetchPrice(item.name, item.iconUrl); if (result) { updateItemPrice(item, result); if (result.iconUrl) item.iconUrl = result.iconUrl; } } }
   saveItems(); renderItems(); scheduleTodaySnapshot();
@@ -2285,6 +2329,43 @@ async function handleContact(e) {
  padding: 8px;
  filter: drop-shadow(0 4px 12px rgba(0,0,0,0.6));
  transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1), filter 0.3s ease;
+ cursor: pointer;
+ }
+
+ .order-book-panel {
+ display: none;
+ flex-direction: column;
+ gap: 6px;
+ margin-top: 10px;
+ padding: 10px 12px;
+ background: var(--bg3);
+ border: 1px solid rgba(255,255,255,0.08);
+ border-radius: 8px;
+ animation: fadeInUp 0.25s ease;
+ }
+
+ .order-book-panel.open {
+ display: flex;
+ }
+
+ .order-book-loading {
+ font-size: 12px;
+ color: var(--text2);
+ text-align: center;
+ padding: 4px 0;
+ }
+
+ .order-book-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ font-size: 13px;
+ color: var(--text2);
+ }
+
+ .order-book-row strong {
+ color: #e8f4f8;
+ font-size: 14px;
  }
 
  .item-card:hover .item-img-banner img {
