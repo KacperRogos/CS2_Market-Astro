@@ -174,7 +174,7 @@ const schema = schemaItems;
         Średnia ocena <strong>{reviewSummary.average.toFixed(1).replace('.', ',')} / 5</strong> na podstawie {reviewSummary.count} {reviewSummary.count === 1 ? 'oceny' : 'ocen'}.
       </p>
     ) : (
-      <p class="section-sub">Jeszcze nikt nie ocenił CS2 Trading Hub. <a href="/app">Zaloguj się do swojego portfela</a>, aby dodać pierwszą ocenę.</p>
+      <p class="section-sub">Jeszcze nikt nie ocenił CS2 Trading Hub. <a href="/app" class="text-link">Zaloguj się do swojego portfela</a>, aby dodać pierwszą ocenę.</p>
     )}
     {reviewSummary.count > 0 && (
       <div class="reviews-stars-big" aria-hidden="true">{renderStars(reviewSummary.average)}</div>
@@ -227,6 +227,7 @@ const schema = schemaItems;
 .review-stars { color: var(--accent); font-size: 14px; letter-spacing: 2px; margin-bottom: 10px; }
 .review-comment { font-size: 14px; color: var(--text2); line-height: 1.6; margin-bottom: 12px; }
 .review-date { font-family: var(--font-mono); font-size: 11px; color: var(--text2); opacity: 0.7; }
+.text-link { text-decoration: underline; }
 .cases-preview { padding: 0 0 72px; }
 .cases-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(220px,1fr)); gap: 16px; }
 .cases-preview-more { display: flex; justify-content: center; margin-top: 28px; }

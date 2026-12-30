@@ -114,10 +114,16 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
 </header>
 
 <script>
-  import { supabaseBrowser } from '../lib/supabaseBrowser';
+  import { createClient } from '@supabase/supabase-js';
+
+  const globalSb = createClient(
+    import.meta.env.PUBLIC_SUPABASE_URL,
+    import.meta.env.PUBLIC_SUPABASE_ANON_KEY,
+    { auth: { autoRefreshToken: false, persistSession: true, detectSessionInUrl: false } }
+  );
 
   async function renderGlobalAuthState() {
-    const { data: { session } } = await supabaseBrowser.auth.getSession();
+    const { data: { session } } = await globalSb.auth.getSession();
     const boxes = [document.getElementById('globalAuthBox'), document.getElementById('globalAuthBoxMobile')];
     const nameEls = [document.getElementById('globalAuthUsername'), document.getElementById('globalAuthUsernameMobile')];
     if (!session) {
@@ -126,7 +132,7 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
     }
     let username = session.user.email?.split('@')[0] || 'konto';
     try {
-      const { data: profile } = await supabaseBrowser.from('profiles').select('username').eq('id', session.user.id).single();
+      const { data: profile } = await globalSb.from('profiles').select('username').eq('id', session.user.id).single();
       if (profile?.username) username = profile.username;
     } catch (e) {}
     nameEls.forEach(el => { if (el) el.textContent = username; });
@@ -134,7 +140,7 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
   }
 
   async function globalLogout() {
-    await supabaseBrowser.auth.signOut();
+    await globalSb.auth.signOut();
     window.location.reload();
   }
 
@@ -164,7 +170,7 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
 
     <div class="footer-links">
       <div>
-        <h4>Narzędzia</h4>
+        <p class="footer-links-title">Narzędzia</p>
         <a href="/kalkulator">Kalkulator skrzynek</a>
         <a href="/skins">Baza skinów</a>
         <a href="/terminale">Terminale</a>
@@ -470,7 +476,7 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
   gap: 24px;
   max-width: 220px;
 }
-.footer-links h4 {
+.footer-links-title {
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 2px;
