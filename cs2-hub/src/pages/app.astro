@@ -1336,8 +1336,10 @@ async function submitReview() {
   if (!currentUser) { status.textContent = 'Zaloguj się, aby dodać ocenę.'; return; }
   if (reviewRating < 1) { status.textContent = 'Wybierz liczbę gwiazdek.'; return; }
   const comment = document.getElementById('reviewComment').value.trim().slice(0, 300);
+  const { data: { session } } = await _sb.auth.getSession();
+  if (!session) { status.textContent = 'Twoja sesja wygasła, zaloguj się ponownie.'; return; }
   const { error } = await _sb.from('reviews').upsert({ user_id: currentUser.id, rating: reviewRating, comment }, { onConflict: 'user_id' });
-  if (error) { status.textContent = 'Błąd zapisu oceny.'; return; }
+  if (error) { status.textContent = 'Błąd zapisu oceny: ' + error.message; return; }
   status.textContent = 'Dziękujemy za ocenę!';
   document.getElementById('reviewSubmitBtn').textContent = 'Zaktualizuj ocenę';
 }
