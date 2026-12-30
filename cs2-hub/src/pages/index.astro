@@ -3,17 +3,51 @@ import Layout from '../layouts/Layout.astro';
 import { absoluteUrl } from '../lib/site';
 import Icon from '../components/Icon.astro';
 import { getAllCases } from '../lib/cases';
+import { getReviewSummary, getRecentReviews } from '../lib/reviews';
 
-const CASES = await getAllCases();
+const [CASES, reviewSummary, recentReviews] = await Promise.all([
+  getAllCases(),
+  getReviewSummary(),
+  getRecentReviews(6),
+]);
 
-const schema = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "CS2 Trading Hub",
-  "url": absoluteUrl('/'),
-  "description": "Rynek skinów CS2: kalkulator skrzynek, baza skinów, tracker portfela i narzędzia dla traderów.",
-  "inLanguage": "pl",
-};
+function renderStars(value: number): string {
+  const rounded = Math.max(0, Math.min(5, Math.round(value)));
+  return '★'.repeat(rounded) + '☆'.repeat(5 - rounded);
+}
+
+function formatReviewDate(d: string): string {
+  return new Date(d).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+const schemaItems: object[] = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "CS2 Trading Hub",
+    "url": absoluteUrl('/'),
+    "description": "Rynek skinów CS2: kalkulator skrzynek, baza skinów, tracker portfela i narzędzia dla traderów.",
+    "inLanguage": "pl",
+  },
+];
+
+if (reviewSummary.count > 0) {
+  schemaItems.push({
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "CS2 Trading Hub",
+    "url": absoluteUrl('/'),
+    "applicationCategory": "UtilityApplication",
+    "operatingSystem": "Any (przeglądarka)",
+    "aggregateRating": {
+      "@type": "AggregateRating",
+      "ratingValue": reviewSummary.average.toFixed(1),
+      "reviewCount": reviewSummary.count,
+    },
+  });
+}
+
+const schema = schemaItems;
 ---
 
 <Layout
@@ -132,6 +166,33 @@ const schema = {
   </div>
 </section>
 
+<section class="reviews-section">
+  <div class="container">
+    <h2 class="section-title">Opinie użytkowników</h2>
+    {reviewSummary.count > 0 ? (
+      <p class="section-sub">
+        Średnia ocena <strong>{reviewSummary.average.toFixed(1).replace('.', ',')} / 5</strong> na podstawie {reviewSummary.count} {reviewSummary.count === 1 ? 'oceny' : 'ocen'}.
+      </p>
+    ) : (
+      <p class="section-sub">Jeszcze nikt nie ocenił CS2 Trading Hub. <a href="/app">Zaloguj się do swojego portfela</a>, aby dodać pierwszą ocenę.</p>
+    )}
+    {reviewSummary.count > 0 && (
+      <div class="reviews-stars-big" aria-hidden="true">{renderStars(reviewSummary.average)}</div>
+    )}
+    {recentReviews.length > 0 && (
+      <div class="reviews-list">
+        {recentReviews.map(r => (
+          <div class="review-card">
+            <div class="review-stars" aria-hidden="true">{renderStars(r.rating)}</div>
+            <p class="review-comment">{r.comment}</p>
+            <div class="review-date">{formatReviewDate(r.createdAt)}</div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+</section>
+
 </Layout>
 
 <style>
@@ -158,6 +219,14 @@ const schema = {
 .feature-card h3 { font-size: 18px; margin-bottom: 10px; color: #e8f4f8; }
 .feature-card p { font-size: 14px; color: var(--text2); line-height: 1.7; }
 .feature-link { display: inline-block; margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.5px; }
+
+.reviews-section { padding: 72px 0; border-top: 1px solid var(--border); }
+.reviews-stars-big { font-size: 28px; color: var(--accent); letter-spacing: 4px; margin-bottom: 32px; }
+.reviews-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap: 16px; }
+.review-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.review-stars { color: var(--accent); font-size: 14px; letter-spacing: 2px; margin-bottom: 10px; }
+.review-comment { font-size: 14px; color: var(--text2); line-height: 1.6; margin-bottom: 12px; }
+.review-date { font-family: var(--font-mono); font-size: 11px; color: var(--text2); opacity: 0.7; }
 .cases-preview { padding: 0 0 72px; }
 .cases-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(220px,1fr)); gap: 16px; }
 .cases-preview-more { display: flex; justify-content: center; margin-top: 28px; }

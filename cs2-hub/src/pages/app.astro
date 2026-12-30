@@ -353,6 +353,19 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
         <tbody id="historyTableBody"></tbody>
       </table>
     </div>
+    <div class="review-widget" id="reviewWidget">
+      <div class="section-title" style="font-size:14px;margin-bottom:12px">Oceń CS2 Trading Hub</div>
+      <div class="review-widget-stars" id="reviewStars">
+        <button type="button" class="review-star-btn" data-value="1" onclick="setReviewRating(1)">☆</button>
+        <button type="button" class="review-star-btn" data-value="2" onclick="setReviewRating(2)">☆</button>
+        <button type="button" class="review-star-btn" data-value="3" onclick="setReviewRating(3)">☆</button>
+        <button type="button" class="review-star-btn" data-value="4" onclick="setReviewRating(4)">☆</button>
+        <button type="button" class="review-star-btn" data-value="5" onclick="setReviewRating(5)">☆</button>
+      </div>
+      <textarea id="reviewComment" placeholder="Opcjonalny komentarz (widoczny publicznie na stronie głównej)" maxlength="300" rows="3"></textarea>
+      <button class="btn btn-primary" onclick="submitReview()" id="reviewSubmitBtn" style="margin-top:10px">Wyślij ocenę</button>
+      <div class="review-widget-status" id="reviewStatus"></div>
+    </div>
   </div>
 </div>
 
@@ -546,6 +559,11 @@ async function onLoginSuccess(user) {
 async function doLogout() {
   await _sb.auth.signOut();
   currentUser = null; items = []; priceCache.clear(); aiHistory = []; yesterdayPriceMap.clear();
+  myReviewLoaded = false;
+  setReviewRating(0);
+  document.getElementById('reviewComment').value = '';
+  document.getElementById('reviewStatus').textContent = '';
+  document.getElementById('reviewSubmitBtn').textContent = 'Wyślij ocenę';
   localStorage.removeItem('cs2_items');
   renderItems();
   document.getElementById('authScreen').style.display = 'flex';
@@ -1226,7 +1244,7 @@ function switchTab(tab) {
   });
   const wallet = document.getElementById('panel-wallet'); if (wallet) wallet.style.display = tab === 'add' ? '' : 'none';
   if (tab === 'trending' && !trendingLoaded) loadTrending('all');
-  if (tab === 'history') loadHistory();
+  if (tab === 'history') { loadHistory(); loadMyReview(); }
 }
 
 // ── Mobilne dropdown menu zakładek (zamiast przewijanego paska) ──
@@ -1288,6 +1306,40 @@ function setHistoryEmpty(title, text) {
 function setHistoryGuestMode(isGuest) {
   document.getElementById('snapshotBtn').style.display = isGuest ? 'none' : '';
   document.getElementById('historyRangeBar').style.display = isGuest ? 'none' : '';
+}
+
+let reviewRating = 0;
+let myReviewLoaded = false;
+
+async function loadMyReview() {
+  if (!currentUser || myReviewLoaded) return;
+  myReviewLoaded = true;
+  const { data } = await _sb.from('reviews').select('rating,comment').eq('user_id', currentUser.id).maybeSingle();
+  if (data) {
+    setReviewRating(data.rating);
+    document.getElementById('reviewComment').value = data.comment || '';
+    document.getElementById('reviewSubmitBtn').textContent = 'Zaktualizuj ocenę';
+  }
+}
+
+function setReviewRating(value) {
+  reviewRating = value;
+  document.querySelectorAll('.review-star-btn').forEach(btn => {
+    const v = parseInt(btn.dataset.value, 10);
+    btn.textContent = v <= value ? '★' : '☆';
+    btn.classList.toggle('active', v <= value);
+  });
+}
+
+async function submitReview() {
+  const status = document.getElementById('reviewStatus');
+  if (!currentUser) { status.textContent = 'Zaloguj się, aby dodać ocenę.'; return; }
+  if (reviewRating < 1) { status.textContent = 'Wybierz liczbę gwiazdek.'; return; }
+  const comment = document.getElementById('reviewComment').value.trim().slice(0, 300);
+  const { error } = await _sb.from('reviews').upsert({ user_id: currentUser.id, rating: reviewRating, comment }, { onConflict: 'user_id' });
+  if (error) { status.textContent = 'Błąd zapisu oceny.'; return; }
+  status.textContent = 'Dziękujemy za ocenę!';
+  document.getElementById('reviewSubmitBtn').textContent = 'Zaktualizuj ocenę';
 }
 
 async function loadHistory() {
@@ -3984,6 +4036,14 @@ async function handleContact(e) {
 .history-change-up   { color: #39ff14; font-weight: 700; }
 .history-change-down { color: #ff4444; font-weight: 700; }
 .history-change-neu  { color: var(--text2); }
+
+.review-widget { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.review-widget-stars { display: flex; gap: 4px; margin-bottom: 12px; }
+.review-star-btn { background: none; border: none; font-size: 26px; color: var(--text2); cursor: pointer; padding: 0; line-height: 1; transition: color 0.15s; }
+.review-star-btn.active { color: var(--accent); }
+.review-widget textarea { width: 100%; background: var(--bg3); border: 1px solid var(--border2); border-radius: 10px; padding: 10px 12px; color: var(--text); font-family: var(--font); font-size: 14px; resize: vertical; }
+.review-widget textarea:focus { outline: none; border-color: var(--accent); }
+.review-widget-status { margin-top: 10px; font-size: 13px; color: var(--text2); min-height: 18px; }
 
 /* ── STOPKA ─────────────────────────────────────────────────── */
 .site-footer {

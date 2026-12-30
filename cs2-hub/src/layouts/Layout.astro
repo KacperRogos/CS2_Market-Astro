@@ -4,6 +4,7 @@ import '../styles/fonts.css';
 import rajdhaniLatin400 from '@fontsource/rajdhani/files/rajdhani-latin-400-normal.woff2?url';
 import rajdhaniLatinExt400 from '@fontsource/rajdhani/files/rajdhani-latin-ext-400-normal.woff2?url';
 import orbitronLatin700 from '@fontsource/orbitron/files/orbitron-latin-700-normal.woff2?url';
+import orbitronLatin900 from '@fontsource/orbitron/files/orbitron-latin-900-normal.woff2?url';
 import { absoluteUrl } from '../lib/site';
 
 interface Props {
@@ -65,6 +66,7 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
   <link rel="preload" as="font" type="font/woff2" href={rajdhaniLatin400} crossorigin />
   <link rel="preload" as="font" type="font/woff2" href={rajdhaniLatinExt400} crossorigin />
   <link rel="preload" as="font" type="font/woff2" href={orbitronLatin700} crossorigin />
+  <link rel="preload" as="font" type="font/woff2" href={orbitronLatin900} crossorigin />
 
   <slot name="head" />
 </head>
@@ -417,7 +419,6 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
   margin-top: 20px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
-  opacity: 0.7;
   max-width: 420px;
   font-size: 12px;
 }
