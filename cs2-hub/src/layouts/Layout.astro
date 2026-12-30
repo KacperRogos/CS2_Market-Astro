@@ -88,6 +88,10 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
     </nav>
 
     <div class="header-actions">
+      <div class="global-auth-box" id="globalAuthBox" style="display:none">
+        <span class="global-auth-username" id="globalAuthUsername"></span>
+        <button class="btn btn-ghost btn-small" id="globalLogoutBtn">Wyloguj</button>
+      </div>
       <a href="/app" class="btn btn-primary">Mój portfel</a>
       <button class="nav-toggle" aria-label="Menu" id="navToggle">
         <span></span><span></span><span></span>
@@ -101,9 +105,44 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
     <a href="/terminale">Terminale</a>
     <a href="/porownaj">Porównywarka</a>
     <a href="/poradniki">Poradniki</a>
+    <div class="global-auth-box global-auth-box-mobile" id="globalAuthBoxMobile" style="display:none">
+      <span class="global-auth-username" id="globalAuthUsernameMobile"></span>
+      <button class="btn btn-ghost btn-small" id="globalLogoutBtnMobile">Wyloguj</button>
+    </div>
     <a href="/app" class="btn btn-primary" style="margin-top:8px">Mój portfel</a>
   </div>
 </header>
+
+<script>
+  import { supabaseBrowser } from '../lib/supabaseBrowser';
+
+  async function renderGlobalAuthState() {
+    const { data: { session } } = await supabaseBrowser.auth.getSession();
+    const boxes = [document.getElementById('globalAuthBox'), document.getElementById('globalAuthBoxMobile')];
+    const nameEls = [document.getElementById('globalAuthUsername'), document.getElementById('globalAuthUsernameMobile')];
+    if (!session) {
+      boxes.forEach(b => { if (b) b.style.display = 'none'; });
+      return;
+    }
+    let username = session.user.email?.split('@')[0] || 'konto';
+    try {
+      const { data: profile } = await supabaseBrowser.from('profiles').select('username').eq('id', session.user.id).single();
+      if (profile?.username) username = profile.username;
+    } catch (e) {}
+    nameEls.forEach(el => { if (el) el.textContent = username; });
+    boxes.forEach(b => { if (b) b.style.display = 'flex'; });
+  }
+
+  async function globalLogout() {
+    await supabaseBrowser.auth.signOut();
+    window.location.reload();
+  }
+
+  document.getElementById('globalLogoutBtn')?.addEventListener('click', globalLogout);
+  document.getElementById('globalLogoutBtnMobile')?.addEventListener('click', globalLogout);
+
+  renderGlobalAuthState();
+</script>
 
 <main>
   <slot />
@@ -363,6 +402,9 @@ const fullTitle = title.includes('CS2') ? title : `${title} | CS2 Trading Hub`;
   background: rgba(0,212,255,0.08);
 }
 .header-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.global-auth-box { display: flex; align-items: center; gap: 10px; }
+.global-auth-username { font-family: var(--font-mono); font-size: 12px; color: var(--text2); white-space: nowrap; }
+.global-auth-box-mobile { padding: 10px 0; border-bottom: 1px solid var(--border); justify-content: space-between; }
 .nav-toggle {
   display: none;
   flex-direction: column;
