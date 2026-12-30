@@ -1,0 +1,139 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getAllTerminals } from '../../lib/terminals';
+import { absoluteUrl } from '../../lib/site';
+
+const TERMINALS = await getAllTerminals();
+
+const collectionSchema = {
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": "Terminale CS2",
+  "description": "Lista terminali CS2, sposob na zdobycie konkretnych skinow bez klucza i bez losowania.",
+  "url": absoluteUrl('/terminale'),
+  "inLanguage": "pl",
+};
+
+const breadcrumbSchema = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Strona glowna", "item": absoluteUrl('/') },
+    { "@type": "ListItem", "position": 2, "name": "Terminale" }
+  ]
+};
+
+const schema = [collectionSchema, breadcrumbSchema];
+
+function formatDate(d: string) {
+  return new Date(d).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+---
+
+<Layout
+  title="Terminale CS2: skiny bez klucza i bez losowania"
+  description="Lista terminali CS2. Zamiast otwierac skrzynke z kluczem, wybierasz konkretny skin z kolekcji i placisz tylko za niego."
+  schema={schema}
+>
+
+<div class="container">
+
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/">Strona glowna</a>
+    <span>&rsaquo;</span>
+    <span>Terminale</span>
+  </nav>
+
+  <div class="page-header">
+    <h1>Terminale CS2</h1>
+    <p>Terminal to inny sposob zdobycia skinow niz skrzynka z kluczem. Bez losowania, wybierasz konkretny przedmiot z listy i placisz dokladnie za niego.</p>
+  </div>
+
+  <section class="seo-content" style="border-top:none;padding-top:0;margin-bottom:48px">
+    <h2>Czym rozni sie terminal od skrzynki</h2>
+    <p>
+      Klasyczna skrzynka CS2 wymaga klucza i daje losowy przedmiot z puli wedlug oficjalnych
+      szans Valve. Terminal dziala inaczej: u handlarza bronia widzisz krotka liste konkretnych
+      przedmiotow z danej kolekcji, kazdy z wlasna cena, i placisz tylko za ten, ktory faktycznie
+      wybierzesz. Nie ma tu losowania ani klucza, wiec nie ma tez sensu liczyc szans drop rate,
+      to prosty zakup konkretnego skina.
+    </p>
+  </section>
+
+  <section class="cases-section">
+    <h2>Dostepne terminale</h2>
+    <div class="cases-list" id="terminalsList">
+      {TERMINALS.map((t, i) => (
+        <a href={`/terminale/${t.slug}`} class="case-row">
+          <div class="case-num">#{i + 1}</div>
+          <div class="case-info">
+            <div class="case-title">{t.name}</div>
+            <div class="case-desc">{t.description.slice(0, 110)}...</div>
+          </div>
+          <div class="case-quick-stats">
+            <div class="qs">
+              <span>Kolekcja</span>
+              <strong>{t.collection}</strong>
+            </div>
+            <div class="qs">
+              <span>Dodano</span>
+              <strong>{formatDate(t.releaseDate)}</strong>
+            </div>
+          </div>
+          <div class="case-arrow">&rarr;</div>
+        </a>
+      ))}
+    </div>
+    {TERMINALS.length === 0 && (
+      <p class="cases-empty-state">Na razie brak terminali w bazie.</p>
+    )}
+  </section>
+
+</div>
+
+</Layout>
+
+<style>
+.breadcrumb { display: flex; align-items: center; gap: 8px; padding: 20px 0 0; font-size: 13px; color: var(--text2); }
+.breadcrumb a { color: var(--text2); text-decoration: none; }
+.breadcrumb a:hover { color: var(--accent); }
+
+.page-header { padding: 32px 0 48px; border-bottom: 1px solid var(--border); margin-bottom: 48px; }
+.page-header h1 { font-size: clamp(28px,4vw,48px); font-weight: 900; margin-bottom: 12px; letter-spacing: 1px; }
+.page-header p { font-size: 17px; color: var(--text2); max-width: 700px; line-height: 1.7; }
+
+.seo-content h2 { font-size: 22px; margin-bottom: 20px; }
+.seo-content p { font-size: 15px; color: var(--text2); line-height: 1.8; margin-bottom: 16px; }
+
+.cases-section { margin-bottom: 60px; }
+.cases-section h2 { font-size: 22px; margin-bottom: 24px; }
+.cases-empty-state { text-align: center; padding: 40px 0; color: var(--text2); font-size: 15px; }
+.cases-list { display: flex; flex-direction: column; gap: 12px; }
+.case-row {
+  display: grid;
+  grid-template-columns: 40px 1fr auto 32px;
+  align-items: center;
+  gap: 20px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  text-decoration: none;
+  transition: all 0.2s;
+}
+.case-row:hover { border-color: var(--border2); background: var(--bg3); text-decoration: none; }
+.case-num { font-family: var(--font-mono); font-size: 12px; color: var(--text2); }
+.case-title { font-family: var(--font-hud); font-size: 16px; font-weight: 700; color: #e8f4f8; margin-bottom: 4px; }
+.case-desc { font-size: 13px; color: var(--text2); line-height: 1.5; }
+.case-quick-stats { display: flex; gap: 24px; }
+.qs { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.qs span { font-size: 11px; color: var(--text2); }
+.qs strong { font-family: var(--font-mono); font-size: 13px; color: #e8f4f8; }
+.case-arrow { font-size: 18px; color: var(--accent); }
+
+@media (max-width: 768px) {
+  .case-row { grid-template-columns: 1fr; }
+  .case-quick-stats { display: none; }
+  .case-arrow { display: none; }
+}
+</style>

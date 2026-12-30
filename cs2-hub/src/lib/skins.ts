@@ -105,6 +105,11 @@ export async function getSkinsByWeapon(weapon: string): Promise<SkinEntry[]> {
   return rows.map(mapRow);
 }
 
+export async function getSkinsByCollection(collection: string): Promise<SkinEntry[]> {
+  const rows = await fetchAllRows(q => q.eq('collection', collection));
+  return rows.map(mapRow);
+}
+
 export interface SkinsPageFilter {
   category?: WeaponCategory | null;
   rarity?: string | null;
