@@ -160,6 +160,7 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
     <button class="tab" onclick="switchTab('trending')" id="tab-trending">Trending</button>
     <button class="tab" onclick="switchTab('history')" id="tab-history">Historia</button>
     <button class="tab" onclick="switchTab('ai')" id="tab-ai">AI Doradca</button>
+    <button class="tab" onclick="switchTab('opinia')" id="tab-opinia">Opinia</button>
   </div>
 
   <div class="tabs-mobile" id="tabsMobile">
@@ -173,6 +174,7 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
       <button class="tabs-mobile-item" onclick="switchTabMobile('trending')" id="tabmob-trending">Trending</button>
       <button class="tabs-mobile-item" onclick="switchTabMobile('history')" id="tabmob-history">Historia</button>
       <button class="tabs-mobile-item" onclick="switchTabMobile('ai')" id="tabmob-ai">AI Doradca</button>
+      <button class="tabs-mobile-item" onclick="switchTabMobile('opinia')" id="tabmob-opinia">Opinia</button>
     </div>
   </div>
 
@@ -353,8 +355,13 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
         <tbody id="historyTableBody"></tbody>
       </table>
     </div>
+  </div>
+
+  <!-- OPINIA -->
+  <div id="panel-opinia" style="display:none">
+    <div class="section-title" style="margin-bottom:4px">Oceń CS2 Trading Hub</div>
+    <div style="font-size:13px;color:var(--text2);margin-bottom:16px">Twoja ocena i komentarz pojawią się publicznie na stronie głównej i w zakładce Opinie.</div>
     <div class="review-widget" id="reviewWidget">
-      <div class="section-title" style="font-size:14px;margin-bottom:12px">Oceń CS2 Trading Hub</div>
       <div class="review-widget-stars" id="reviewStars">
         <button type="button" class="review-star-btn" data-value="1" onclick="setReviewRating(1)">☆</button>
         <button type="button" class="review-star-btn" data-value="2" onclick="setReviewRating(2)">☆</button>
@@ -1238,17 +1245,18 @@ function getSortedItems() {
 }
 
 function switchTab(tab) {
-  ['add','search','trending','ai','wallet','history'].forEach(t => {
+  ['add','search','trending','ai','wallet','history','opinia'].forEach(t => {
     const el = document.getElementById('panel-' + t); if (el) el.style.display = t === tab ? '' : 'none';
     const btn = document.getElementById('tab-' + t); if (btn) btn.className = 'tab' + (t === tab ? ' active' : '');
   });
   const wallet = document.getElementById('panel-wallet'); if (wallet) wallet.style.display = tab === 'add' ? '' : 'none';
   if (tab === 'trending' && !trendingLoaded) loadTrending('all');
-  if (tab === 'history') { loadHistory(); loadMyReview(); }
+  if (tab === 'history') loadHistory();
+  if (tab === 'opinia') loadMyReview();
 }
 
 // ── Mobilne dropdown menu zakładek (zamiast przewijanego paska) ──
-const TAB_LABELS = { add: 'Mój portfel', search: 'Wyszukiwarka skinów', trending: 'Trending', history: 'Historia', ai: 'AI Doradca' };
+const TAB_LABELS = { add: 'Mój portfel', search: 'Wyszukiwarka skinów', trending: 'Trending', history: 'Historia', ai: 'AI Doradca', opinia: 'Opinia' };
 
 function toggleTabsMenu() {
   const menu = document.getElementById('tabsMobileMenu');
@@ -1262,7 +1270,7 @@ function switchTabMobile(tab) {
   switchTab(tab);
   const label = document.getElementById('tabsMobileLabel');
   if (label) label.textContent = TAB_LABELS[tab] || tab;
-  ['add','search','trending','history','ai'].forEach(t => {
+  ['add','search','trending','history','ai','opinia'].forEach(t => {
     const btn = document.getElementById('tabmob-' + t);
     if (btn) btn.className = 'tabs-mobile-item' + (t === tab ? ' active' : '');
   });
@@ -4039,7 +4047,7 @@ async function handleContact(e) {
 .history-change-down { color: #ff4444; font-weight: 700; }
 .history-change-neu  { color: var(--text2); }
 
-.review-widget { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.review-widget { max-width: 480px; }
 .review-widget-stars { display: flex; gap: 4px; margin-bottom: 12px; }
 .review-star-btn { background: none; border: none; font-size: 26px; color: var(--text2); cursor: pointer; padding: 0; line-height: 1; transition: color 0.15s; }
 .review-star-btn.active { color: var(--accent); }

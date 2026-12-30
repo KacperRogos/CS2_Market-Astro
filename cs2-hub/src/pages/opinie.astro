@@ -1,0 +1,116 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { absoluteUrl } from '../lib/site';
+import { getReviewSummary, getRecentReviews } from '../lib/reviews';
+
+const [reviewSummary, allReviews] = await Promise.all([
+  getReviewSummary(),
+  getRecentReviews(200),
+]);
+
+function renderStars(value: number): string {
+  const rounded = Math.max(0, Math.min(5, Math.round(value)));
+  return '★'.repeat(rounded) + '☆'.repeat(5 - rounded);
+}
+
+function formatReviewDate(d: string): string {
+  return new Date(d).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+const breadcrumbSchema = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Strona główna", "item": absoluteUrl('/') },
+    { "@type": "ListItem", "position": 2, "name": "Opinie" }
+  ]
+};
+
+const schemaItems: object[] = [breadcrumbSchema];
+
+if (reviewSummary.count > 0) {
+  schemaItems.push({
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "CS2 Trading Hub",
+    "url": absoluteUrl('/'),
+    "applicationCategory": "UtilityApplication",
+    "operatingSystem": "Any (przeglądarka)",
+    "aggregateRating": {
+      "@type": "AggregateRating",
+      "ratingValue": reviewSummary.average.toFixed(1),
+      "reviewCount": reviewSummary.count,
+    },
+  });
+}
+
+const schema = schemaItems;
+---
+
+<Layout
+  title="Opinie użytkowników CS2 Trading Hub"
+  description="Zobacz, co użytkownicy mówią o CS2 Trading Hub. Prawdziwe oceny i komentarze z portfela skinów."
+  schema={schema}
+>
+
+<div class="container">
+
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/">Strona główna</a>
+    <span>&rsaquo;</span>
+    <span>Opinie</span>
+  </nav>
+
+  <div class="page-header">
+    <h1>Opinie użytkowników</h1>
+    {reviewSummary.count > 0 ? (
+      <p>
+        Średnia ocena <strong>{reviewSummary.average.toFixed(1).replace('.', ',')} / 5</strong> na podstawie {reviewSummary.count} {reviewSummary.count === 1 ? 'oceny' : 'ocen'}.
+      </p>
+    ) : (
+      <p>Jeszcze nikt nie ocenił CS2 Trading Hub. <a href="/app" class="text-link">Zaloguj się do swojego portfela</a>, aby dodać pierwszą ocenę.</p>
+    )}
+    {reviewSummary.count > 0 && (
+      <div class="reviews-stars-big" aria-hidden="true">{renderStars(reviewSummary.average)}</div>
+    )}
+  </div>
+
+  <section class="reviews-section">
+    {allReviews.length > 0 ? (
+      <div class="reviews-list">
+        {allReviews.map(r => (
+          <div class="review-card">
+            <div class="review-stars" aria-hidden="true">{renderStars(r.rating)}</div>
+            <p class="review-comment">{r.comment}</p>
+            <div class="review-date">{formatReviewDate(r.createdAt)}</div>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <p class="reviews-empty">Żadna opinia z komentarzem nie została jeszcze dodana.</p>
+    )}
+  </section>
+
+</div>
+
+</Layout>
+
+<style>
+.breadcrumb { display: flex; align-items: center; gap: 8px; padding: 20px 0 0; font-size: 13px; color: var(--text2); }
+.breadcrumb a { color: var(--text2); text-decoration: none; }
+.breadcrumb a:hover { color: var(--accent); }
+
+.page-header { padding: 32px 0 48px; border-bottom: 1px solid var(--border); margin-bottom: 48px; }
+.page-header h1 { font-size: clamp(28px,4vw,48px); font-weight: 900; margin-bottom: 12px; letter-spacing: 1px; }
+.page-header p { font-size: 17px; color: var(--text2); max-width: 700px; line-height: 1.7; }
+.text-link { text-decoration: underline; }
+
+.reviews-stars-big { font-size: 28px; color: var(--accent); letter-spacing: 4px; margin-top: 16px; }
+.reviews-section { margin-bottom: 60px; }
+.reviews-empty { color: var(--text2); font-size: 15px; }
+.reviews-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap: 16px; }
+.review-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.review-stars { color: var(--accent); font-size: 14px; letter-spacing: 2px; margin-bottom: 10px; }
+.review-comment { font-size: 14px; color: var(--text2); line-height: 1.6; margin-bottom: 12px; }
+.review-date { font-family: var(--font-mono); font-size: 11px; color: var(--text2); opacity: 0.7; }
+</style>

@@ -18,6 +18,7 @@ export const GET: APIRoute = async () => {
     { path: '/kalkulator', lastmod: buildDate },
     { path: '/skins', lastmod: buildDate },
     { path: '/terminale', lastmod: buildDate },
+    { path: '/opinie', lastmod: buildDate },
     { path: '/poradniki', lastmod: latestGuideDate },
     { path: '/porownaj', lastmod: buildDate },
     ...cases.map(c => ({ path: `/kalkulator/${c.slug}`, lastmod: buildDate })),
