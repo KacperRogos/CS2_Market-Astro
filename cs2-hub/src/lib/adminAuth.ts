@@ -35,13 +35,20 @@ export function guardAdminPage(onReady: () => void | Promise<void>) {
   loginForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (loginError) loginError.textContent = '';
-    const email = (document.getElementById('loginEmail') as HTMLInputElement).value.trim();
+    const email = (document.getElementById('loginEmail') as HTMLInputElement).value.trim().toLowerCase();
     const password = (document.getElementById('loginPassword') as HTMLInputElement).value;
+    const genericError = 'Błędny login lub hasło';
+    try {
+      const { data: locked } = await supabase.rpc('is_login_locked', { p_email: email });
+      if (locked) { if (loginError) loginError.textContent = genericError; return; }
+    } catch (e) {}
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      if (loginError) loginError.textContent = 'Błąd logowania: ' + error.message;
+      try { await supabase.rpc('record_login_attempt', { p_email: email }); } catch (e) {}
+      if (loginError) loginError.textContent = genericError;
       return;
     }
+    try { await supabase.rpc('clear_login_attempts', { p_email: email }); } catch (e) {}
     await showContent();
   });
 

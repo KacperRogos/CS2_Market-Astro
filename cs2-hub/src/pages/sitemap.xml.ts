@@ -10,15 +10,16 @@ export const GET: APIRoute = async () => {
 
   const guideDates = guides.map(guide => guide.updatedAt).sort();
   const latestGuideDate = guideDates.length ? guideDates[guideDates.length - 1] : undefined;
+  const buildDate = new Date().toISOString().slice(0, 10);
 
   const entries: SitemapEntry[] = [
-    { path: '/' },
-    { path: '/kalkulator' },
-    { path: '/skins' },
+    { path: '/', lastmod: buildDate },
+    { path: '/kalkulator', lastmod: buildDate },
+    { path: '/skins', lastmod: buildDate },
     { path: '/poradniki', lastmod: latestGuideDate },
-    { path: '/porownaj' },
-    ...cases.map(c => ({ path: `/kalkulator/${c.slug}` })),
-    ...skins.map(s => ({ path: `/skins/${s.slug}` })),
+    { path: '/porownaj', lastmod: buildDate },
+    ...cases.map(c => ({ path: `/kalkulator/${c.slug}`, lastmod: buildDate })),
+    ...skins.map(s => ({ path: `/skins/${s.slug}`, lastmod: buildDate })),
     ...guides.map(guide => ({ path: `/poradniki/${guide.slug}`, lastmod: guide.updatedAt })),
   ];
 

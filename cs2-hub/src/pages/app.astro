@@ -66,6 +66,10 @@ const GA_ID = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
       </div>
       <button class="auth-btn" onclick="doRegister()" id="registerBtn">ZAREJESTRUJ</button>
     </div>
+    <div class="auth-field" style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">
+      <label for="hpWebsite">Strona (zostaw puste)</label>
+      <input type="text" id="hpWebsite" name="website" tabindex="-1" autocomplete="off">
+    </div>
     <div class="auth-error" id="authError"></div>
     <div class="auth-success" id="authSuccess"></div>
     <div style="margin-top:16px;text-align:center;border-top:1px solid var(--border);padding-top:16px">
@@ -469,18 +473,27 @@ function previewEmail(val) {
 async function doLogin() {
   const input = document.getElementById('loginUsername').value.trim();
   const password = document.getElementById('loginPassword').value;
+  if (document.getElementById('hpWebsite')?.value) { showAuthError('Błędny login/email lub hasło'); return; }
   if (!input || !password) { showAuthError('Wpisz login/email i hasło'); return; }
   const btn = document.getElementById('loginBtn');
   btn.disabled = true; btn.textContent = 'Logowanie...';
   try {
     let email = input.includes('@') ? input.toLowerCase() : `${input.toLowerCase()}@cs2-market.app`;
+    try {
+      const { data: locked } = await _sb.rpc('is_login_locked', { p_email: email });
+      if (locked) { showAuthError('Błędny login/email lub hasło'); return; }
+    } catch (e) {}
     let result = await _sb.auth.signInWithPassword({ email, password });
     if (result.error) {
       const aliasEmail = input.includes('@') ? input.toLowerCase() : `${input.toLowerCase().replace(/[^a-z0-9._-]/g, '')}@cs2-market.app`;
       const { data: profileData } = await _sb.from('profiles').select('username').eq('email_alias', aliasEmail).single();
       if (profileData?.username) result = await _sb.auth.signInWithPassword({ email: `${profileData.username.toLowerCase()}@cs2-market.app`, password });
     }
-    if (result.error) throw result.error;
+    if (result.error) {
+      try { await _sb.rpc('record_login_attempt', { p_email: email }); } catch (e) {}
+      throw result.error;
+    }
+    try { await _sb.rpc('clear_login_attempts', { p_email: email }); } catch (e) {}
     await onLoginSuccess(result.data.user);
   } catch(e) { showAuthError('Błędny login/email lub hasło'); }
   finally { btn.disabled = false; btn.textContent = 'ZALOGUJ'; }
@@ -491,6 +504,7 @@ async function doRegister() {
   const emailPrefix = document.getElementById('regEmailPrefix').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
   const password = document.getElementById('regPassword').value;
   const steamId = document.getElementById('regSteamId').value.trim();
+  if (document.getElementById('hpWebsite')?.value) { showAuthSuccess('Konto utworzone! Możesz się zalogować.'); switchAuthTab('login'); return; }
   if (!username || username.length < 3) { showAuthError('Login musi mieć min. 3 znaki'); return; }
   if (!password || password.length < 6) { showAuthError('Hasło musi mieć min. 6 znaków'); return; }
   if (!/^[a-zA-Z0-9_]+$/.test(username)) { showAuthError('Login może zawierać tylko litery, cyfry i _'); return; }
